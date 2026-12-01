@@ -1,0 +1,53 @@
+# ============================================================================
+#  DNS AdBlocker — test blocklist (Stage 1)
+# ============================================================================
+# One domain per line. Supported forms:
+#     example.com
+#     *.example.com              (leading "*." is ignored)
+#     0.0.0.0 example.com        (hosts-file format)
+#     example.com  # comment
+#
+# A domain blocks all of its subdomains: "doubleclick.net" also blocks
+# "ad.doubleclick.net" and "static.doubleclick.net".
+#
+# After editing this file, upload it to the board:
+#     pio run -t uploadfs
+# ============================================================================
+
+# --- Google / DoubleClick ad stack ---
+doubleclick.net
+googleadservices.com
+googlesyndication.com
+google-analytics.com
+googletagmanager.com
+googletagservices.com
+adservice.google.com
+
+# --- Popular ad and tracking networks ---
+adnxs.com
+adsrvr.org
+criteo.com
+criteo.net
+taboola.com
+outbrain.com
+pubmatic.com
+rubiconproject.com
+casalemedia.com
+smartadserver.com
+adform.net
+media.net
+moatads.com
+scorecardresearch.com
+quantserve.com
+amazon-adsystem.com
+ads.yahoo.com
+ads.linkedin.com
+ads.twitter.com
+ads.tiktok.com
+analytics.tiktok.com
+an.yandex.ru
+
+# --- Known-clean domains for pass-through testing (NOT blocklisted):
+# example.com
+# wikipedia.org
+# github.com

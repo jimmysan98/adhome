@@ -1,0 +1,9 @@
+# PlatformIO build output and local settings
+.pio/
+.pioenvs/
+.piolibdeps/
+.vscode/
+compile_commands.json
+*.swp
+*.swo
+.DS_Store

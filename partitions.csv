@@ -1,0 +1,14 @@
+# Name,   Type, SubType, Offset,   Size,     Flags
+# 16 MB flash layout for LilyGO T-Embed (Stage 2):
+#   2 x OTA application slots (4.25 MB each) + 7.375 MB LittleFS + coredump.
+# The larger LittleFS partition is needed to store real-world blocklists
+# (AdGuard/StevenBlack are several megabytes) that are uploaded via the web UI.
+# LittleFS uses the "spiffs" data subtype, which is what the Arduino core's
+# LittleFS library looks for; the partition label is kept "spiffs" for
+# compatibility with PlatformIO's uploadfs target.
+nvs,      data, nvs,      0x9000,   0x5000,
+otadata,  data, ota,      0xE000,   0x2000,
+app0,     app,  ota_0,    0x10000,  0x440000,
+app1,     app,  ota_1,    0x450000, 0x440000,
+spiffs,   data, spiffs,   0x890000, 0x760000,
+coredump, data, coredump, 0xFF0000, 0x10000,
