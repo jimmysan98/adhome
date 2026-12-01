@@ -1,140 +1,143 @@
-# DNS AdBlocker для LilyGO T-Embed CC1101 (ESP32-S3)
+**English** | [Русский](README.ru.md)
 
-Прошивка сетевого блокировщика рекламы: плата подключается к домашней Wi-Fi сети и
-работает как DNS-сервер для всех устройств, которые на неё укажут. Домены из
-blocklist получают ответ `0.0.0.0`, остальные запросы асинхронно пересылаются на
-upstream DNS (по умолчанию `1.1.1.1`).
+# DNS AdBlocker for LilyGO T-Embed CC1101 (ESP32-S3)
 
-**Stage 1** — ядро DNS-прокси и веб-интерфейс. **Stage 2** — встроенный экран
-ST7789 с дашбордом, энкодер с кнопкой, блоклист в PSRAM (десятки тысяч доменов)
-и загрузка списка прямо через браузер.
+Network-wide DNS ad-blocker firmware: the board connects to your home Wi-Fi
+network and acts as a DNS server for any devices pointed at it. Domains in the
+blocklist receive a `0.0.0.0` response, while all other queries are forwarded
+asynchronously to an upstream DNS server (`1.1.1.1` by default).
+
+**Stage 1** — core DNS proxy and web interface. **Stage 2** — built-in ST7789
+dashboard display, rotary encoder with push button, PSRAM blocklist (tens of
+thousands of domains), and browser-based blocklist upload.
 
 ---
 
-## Что умеет
+## Features
 
 ### DNS (Stage 1)
 
-- UDP DNS-сервер на порту 53: проверка домена по списку, блокировка домена
-  **и всех его поддоменов**.
-- Для `A` возвращается `0.0.0.0` (TTL 60 с), для `AAAA`/прочих типов — пустой
-  `NOERROR`, чтобы клиент не искал обходной путь.
-- Чистые домены асинхронно пересылаются на upstream с подменой DNS ID,
-  таймаутом, повтором и `SERVFAIL`. Главный цикл не блокируется.
-- Веб-интерфейс: статус, счётчики, последние блокировки, JSON API `GET /api/status`.
+- UDP DNS server on port 53: checks each queried domain against the blocklist,
+  blocking the domain **and all of its subdomains**.
+- Returns `0.0.0.0` (TTL 60 s) for `A` queries and an empty `NOERROR` response
+  for `AAAA`/other query types so clients do not fall back to another path.
+- Clean domains are forwarded asynchronously to the upstream resolver with DNS ID
+  rewriting, timeout, retry, and `SERVFAIL` handling. The main loop never blocks.
+- Web UI: status, counters, recent blocks, and JSON API `GET /api/status`.
 
-### Экран ST7789 (Stage 2)
+### ST7789 Display (Stage 2)
 
-- Дашборд 170×320 с тремя страницами, переключаемыми энкодером:
-  1. **STATS** — блокировка ON/OFF, IP-адрес, всего запросов, заблокировано,
-     процент блокировок, последний заблокированный домен.
-  2. **RECENT** — последние 10 заблокированных доменов и «возраст» блокировки.
-  3. **SYSTEM** — Wi-Fi (SSID/IP/RSSI), uptime, свободная RAM/PSRAM, параметры
-     блоклиста, состояние DNS.
-- Обновление без мерцания: перерисовываются только изменившиеся поля (плюс
-  принудительное обновление не чаще раза в секунду). Полная перерисовка — только
-  при смене страницы/раскладки.
-- Подсветка с PWM-регулировкой, яркость запоминается в NVS.
+- 170×320 dashboard with three pages switched via the rotary encoder:
+  1. **STATS** — blocking ON/OFF, IP address, total queries, blocked count,
+     block rate, last blocked domain.
+  2. **RECENT** — last 10 blocked domains and time since block.
+  3. **SYSTEM** — Wi-Fi (SSID/IP/RSSI), uptime, free RAM/PSRAM, blocklist
+     metrics, DNS status.
+- Flicker-free updates: only changed fields are redrawn (plus a forced refresh
+  at most once per second). Full redraw occurs only on page/layout changes.
+- PWM backlight control with brightness persisted in NVS.
 
-### Энкодер и кнопка (Stage 2)
+### Rotary Encoder & Button (Stage 2)
 
-| Действие | Результат |
+| Action | Result |
 |---|---|
-| Вращение (обычный режим) | Переключение страниц 1 → 2 → 3 → 1 |
-| Короткое нажатие | Включение/выключение блокировки (синхронно с веб-интерфейсом) |
-| Длинное нажатие (~0.7 с) | Режим яркости: вращение меняет подсветку, нажатие — выход |
-| Автовыход из режима яркости | Через 6 секунд без действий |
+| Rotate (normal mode) | Switch pages 1 → 2 → 3 → 1 |
+| Short press | Toggle blocking ON/OFF (synced with the web UI) |
+| Long press (~0.7 s) | Brightness mode: rotate adjusts backlight, press exits |
+| Brightness mode timeout | Auto-exits after 6 seconds of inactivity |
 
-### Большие блоклисты в PSRAM (Stage 2)
+### Large PSRAM Blocklists (Stage 2)
 
-- В памяти хранятся не строки, а **отсортированный массив 64-битных FNV-1a
-  хэшей** в OPI PSRAM: 8 байт на домен. 100 000 доменов ≈ 0.8 МБ PSRAM,
-  поиск — бинарный по каждому суффиксу имени.
-- Поддерживаются форматы:
-  - простой список доменов (`example.com`);
-  - hosts-файлы (`0.0.0.0 example.com`, несколько имён в строке);
+- Instead of storing strings, memory holds a **sorted array of 64-bit FNV-1a
+  hashes** in OPI PSRAM: 8 bytes per domain. 100,000 domains ≈ 0.8 MB PSRAM,
+  using binary search across every domain suffix.
+- Supported blocklist formats:
+  - plain domain lists (`example.com`);
+  - hosts files (`0.0.0.0 example.com`, multiple hostnames per line);
   - `*.example.com`;
-  - базовая adblock-нотация AdGuard (`||example.com^`, `||example.com^$important`);
-  - комментарии `#`, `!`, `;`.
-- Загрузка нового `/blocklist.txt` через браузер, без перепрошивки LittleFS:
-  файл пишется в LittleFS, затем новый набор строится в PSRAM **в отдельной
-  HTTP-задаче**; старый список продолжает блокировать до готовности нового.
-- Размер файла ограничен свободным местом LittleFS (раздел 7.375 МБ) — старый
-  список при загрузке не удаляется, поэтому безопасно переживает неудачную
-  попытку.
+  - basic AdGuard adblock syntax (`||example.com^`, `||example.com^$important`);
+  - `#`, `!`, `;` comments.
+- Upload a new `/blocklist.txt` via browser without re-flashing LittleFS: the
+  file is written to LittleFS, then the new hash set is built in PSRAM **in a
+  dedicated HTTP task** while the previous blocklist continues serving DNS.
+- Maximum upload size is bounded by free LittleFS space (7.375 MB partition) —
+  the existing list is preserved until the new one succeeds, so failed uploads
+  never break filtering.
 
-### Веб-интерфейс
+### Web Interface
 
-| Адрес | Метод | Что делает |
+| Endpoint | Method | Purpose |
 |---|---|---|
-| `/` | GET | Панель: статус, счётчики, блоклист, загрузка файла, последние блокировки |
-| `/toggle` | POST | Включает/выключает блокировку |
-| `/upload` | POST | Загрузка нового `blocklist.txt` (multipart/form-data) |
-| `/api/status` | GET | JSON: DNS-счётчики, PSRAM, блоклист, экран, Wi-Fi |
+| `/` | GET | Dashboard: status, counters, blocklist info, file upload, recent blocks |
+| `/toggle` | POST | Toggle ad blocking ON/OFF |
+| `/upload` | POST | Upload a new `blocklist.txt` (`multipart/form-data`) |
+| `/api/status` | GET | JSON: DNS counters, PSRAM, blocklist, display, Wi-Fi |
 
 ---
 
-## Железо и пины
+## Hardware & Pinout
 
-Плата **LilyGO T-Embed CC1101**: ESP32-S3 (N16R8), 16 МБ Flash, 8 МБ OPI PSRAM,
-ST7789 170×320, поворотный энкодер с кнопкой. Радио CC1101, PN532, ИК и
-WS2812 на этой прошивке не используются, но их выводы не затрагиваются.
+**LilyGO T-Embed CC1101** board: ESP32-S3 (N16R8), 16 MB Flash, 8 MB OPI
+PSRAM, ST7789 170×320 display, rotary encoder with center button. The CC1101
+radio, PN532, IR, and WS2812 are not used by this firmware, and their pins are
+left untouched.
 
-| Функция | GPIO | Примечание |
+| Function | GPIO | Notes |
 |---|---|---|
-| TFT MOSI | 9 | общая SPI-шина (LCD, CC1101, microSD, PN532) |
+| TFT MOSI | 9 | Shared SPI bus (LCD, CC1101, microSD, PN532) |
 | TFT MISO | 10 | |
 | TFT SCLK | 11 | |
 | TFT CS | 41 | |
 | TFT DC | 16 | |
-| TFT RST | — | не подключён: `TFT_RST=-1`, программный сброс |
-| TFT BL | 21 | PWM-подсветка (AW9364) |
-| Питание периферии (PWR_EN) | 15 | строго цифровой HIGH, без PWM; включается в начале `setup()` |
-| Энкодер A | 4 | INPUT_PULLUP |
-| Энкодер B | 5 | INPUT_PULLUP |
-| Кнопка энкодера | 0 | INPUT_PULLUP, активный низкий уровень, strapping-пин BOOT |
+| TFT RST | — | Not connected: `TFT_RST=-1`, software reset |
+| TFT BL | 21 | PWM backlight (AW9364) |
+| Peripheral power (`PWR_EN`) | 15 | Strict digital HIGH only, no PWM; enabled at start of `setup()` |
+| Encoder A | 4 | `INPUT_PULLUP` |
+| Encoder B | 5 | `INPUT_PULLUP` |
+| Encoder button | 0 | `INPUT_PULLUP`, active-low, BOOT strapping pin |
 
-Экран инициализируется через **TFT_eSPI 2.5.43**; конфигурация соответствует
-LilyGO `Setup214_LilyGo_T_Embed_PN532.h` и передаётся `build_flags` в
-`platformio.ini` (`USER_SETUP_LOADED`, `USE_HSPI_PORT` — на ESP32-S3 панель
-работает через HSPI). Библиотеку править не нужно.
+The display is initialized with **TFT_eSPI 2.5.43**; configuration matches
+LilyGO's `Setup214_LilyGo_T_Embed_PN532.h` and is passed via `build_flags` in
+`platformio.ini` (`USER_SETUP_LOADED`, `USE_HSPI_PORT` — on ESP32-S3 the panel
+uses HSPI). No library edits are required.
 
 ---
 
-## Состав проекта
+## Project Structure
 
 ```
 .
-├── platformio.ini          PlatformIO: 16 МБ flash, 8 МБ OPI PSRAM, TFT_eSPI
-├── partitions.csv          новая карта: 2×4.25 МБ OTA + 7.375 МБ LittleFS
+├── platformio.ini          PlatformIO: 16 MB flash, 8 MB OPI PSRAM, TFT_eSPI
+├── partitions.csv          Partition map: 2×4.25 MB OTA + 7.375 MB LittleFS
 ├── include/
-│   ├── config.h            Wi-Fi, DNS, экран, энкодер, лимиты загрузки
-│   ├── blocklist.h         PSRAM-список доменов, загрузка/перезагрузка
-│   ├── dns_server.h        DNS-прокси и статистика
-│   ├── display.h           интерфейс дашборда
-│   ├── input.h             энкодер и кнопка
-│   └── web_ui.h            HTTP-задача и веб-интерфейс
+│   ├── config.h            Wi-Fi, DNS, display, encoder, upload limits
+│   ├── blocklist.h         PSRAM domain list, load/reload API
+│   ├── dns_server.h        DNS proxy and statistics
+│   ├── display.h           Dashboard display interface
+│   ├── input.h             Rotary encoder and button
+│   └── web_ui.h            HTTP task and web interface
 ├── src/
-│   ├── main.cpp            запуск, Wi-Fi, главный цикл
-│   ├── blocklist.cpp       хэш-набор в PSRAM, парсер списков
-│   ├── dns_server.cpp      разбор DNS, фильтрация, асинхронная пересылка
-│   ├── display.cpp         ST7789, три страницы, яркость
-│   ├── input.cpp           квадратурный декодер + кнопка
-│   └── web_ui.cpp          панель, API, загрузка blocklist
+│   ├── main.cpp            Startup, Wi-Fi, main loop
+│   ├── blocklist.cpp       PSRAM hash set and blocklist parser
+│   ├── dns_server.cpp      DNS parsing, filtering, async forwarding
+│   ├── display.cpp         ST7789 driver, three pages, brightness
+│   ├── input.cpp           Quadrature decoder + button
+│   └── web_ui.cpp          Web dashboard, JSON API, blocklist upload
 ├── data/
-│   └── blocklist.txt       тестовый список (29 доменов)
-└── README.md
+│   └── blocklist.txt       Sample blocklist (29 domains)
+├── README.md               Documentation (EN)
+└── README.ru.md            Documentation (RU)
 ```
 
 ---
 
-## Требования и проверка сборки
+## Requirements & Build Verification
 
-- [PlatformIO](https://platformio.org/) — расширение для VS Code или CLI.
-- Плата LilyGO T-Embed CC1101 (ESP32-S3 N16R8, 16 МБ Flash, 8 МБ OPI PSRAM).
-- USB-кабель с передачей данных.
+- [PlatformIO](https://platformio.org/) — VS Code extension or CLI.
+- LilyGO T-Embed CC1101 board (ESP32-S3 N16R8, 16 MB Flash, 8 MB OPI PSRAM).
+- Data-capable USB cable.
 
-Проверено:
+Verified build environment:
 
 ```
 PlatformIO Core 6.2.0
@@ -144,58 +147,58 @@ Board: LilyGO T-Embed CC1101 — PWR_EN 15, TFT 9/10/11/41/16, BL 21, encoder 4/
 
 RAM:   [==        ]  17.9% (used 58744 bytes from 327680 bytes)
 Flash: [==        ]  18.9% (used 840161 bytes from 4456448 bytes)
-[SUCCESS]  firmware.bin ≈ 821 КБ
+[SUCCESS]  firmware.bin ≈ 821 KB
 ```
 
-Таблица разделов проверена `gen_esp32part.py`: `app0/app1` — 4352 КБ каждый,
-`spiffs` (LittleFS) — 7552 КБ, coredump — 64 КБ. Образ LittleFS собирается и
-содержит `/blocklist.txt`.
+Partition table verified with `gen_esp32part.py`: `app0/app1` — 4352 KB each,
+`spiffs` (LittleFS) — 7552 KB, coredump — 64 KB. The LittleFS image builds and
+includes `/blocklist.txt`.
 
-> **Важно при обновлении со Stage 1:** карта разделов изменилась (раздел LittleFS
-> стал больше и сдвинулся). После прошивки Stage 2 обязательно выполните
-> `pio run -t uploadfs` или загрузите список через веб-интерфейс — иначе FS
-> отформатируется пустой.
+> **Important when upgrading from Stage 1:** the partition map changed (the
+> LittleFS partition grew and moved). After flashing Stage 2, make sure to run
+> `pio run -t uploadfs` or upload a blocklist through the web UI — otherwise
+> LittleFS will format empty.
 
 ---
 
-## Быстрый старт
+## Quick Start
 
-1. Впишите Wi-Fi в `include/config.h`:
+1. Enter your Wi-Fi credentials in `include/config.h`:
 
    ```cpp
    #define WIFI_SSID     "YOUR_WIFI_SSID"
    #define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
    ```
 
-2. Прошейте прошивку и файловую систему (после обновления разделов — обе команды):
+2. Flash the firmware and filesystem (run both commands after partition changes):
 
    ```bash
    pio run -t upload
    pio run -t uploadfs
    ```
 
-3. Откройте Serial Monitor (115200) — в логе появится IP-адрес:
+3. Open Serial Monitor (115200 baud) to see the assigned IP address:
 
    ```bash
    pio device monitor
    ```
 
-4. Откройте `http://<IP-платы>/`, проверьте статус и при необходимости загрузите
-   большой список через форму.
+4. Open `http://<BOARD_IP>/`, check the status, and optionally upload a larger
+   blocklist through the web form.
 
-5. Пропишите DNS платы на роутере (DHCP) или на отдельном устройстве.
+5. Point your router's DHCP DNS setting (or individual devices) to the board's IP.
 
-Проверка фильтрации:
+Testing DNS filtering:
 
 ```bash
-nslookup doubleclick.net <IP-платы>      # -> 0.0.0.0
-nslookup static.doubleclick.net <IP>     # -> 0.0.0.0 (поддомен)
-nslookup example.com <IP>                # -> реальный адрес (переслано на 1.1.1.1)
+nslookup doubleclick.net <BOARD_IP>      # -> 0.0.0.0
+nslookup static.doubleclick.net <IP>     # -> 0.0.0.0 (subdomain)
+nslookup example.com <IP>                # -> real address (forwarded to 1.1.1.1)
 ```
 
 ---
 
-## Экран и управление
+## Display & Controls
 
 ```
 ┌──────────────────────────────┐
@@ -216,167 +219,167 @@ nslookup example.com <IP>                # -> реальный адрес (пе�
 └──────────────────────────────┘
 ```
 
-- Вращение — страницы 1/2/3.
-- Короткое нажатие — блокировка вкл/выкл; то же состояние показывается в вебе.
-- Долгое нажатие — экран яркости (вращение меняет яркость, нажатие выходит).
-  Яркость сохраняется в NVS.
-- При старте плата показывает экран загрузки: загрузка blocklist → подключение
-  к Wi-Fi → запуск сервисов.
+- Rotate — cycle pages 1/2/3.
+- Short press — toggle blocking ON/OFF (reflected in the web UI).
+- Long press — brightness screen (rotate adjusts brightness, press exits).
+  Brightness is persisted in NVS.
+- During boot, the display shows startup progress: loading blocklist →
+  connecting to Wi-Fi → starting services.
 
 ---
 
-## Загрузка больших списков
+## Uploading Large Blocklists
 
-1. Откройте `http://<IP>/`.
-2. В блоке «Блоклист» выберите файл (например, `hosts` от StevenBlack или
-   `adguarddns.txt`) и нажмите «Загрузить».
-3. Файл сохраняется в LittleFS, затем HTTP-задача строит новый набор хэшей в
-   PSRAM. DNS-сервер всё это время продолжает работать со старым списком.
-4. После успешной загрузки новый список применяется сразу и переживает
-   перезагрузку.
+1. Open `http://<IP>/`.
+2. In the Blocklist card, choose a file (for example, StevenBlack `hosts` or
+   `adguarddns.txt`) and submit the upload.
+3. The file is saved to LittleFS, then the HTTP task builds the new hash set in
+   PSRAM while the DNS server continues running with the old list.
+4. Once complete, the new blocklist takes effect immediately and persists across
+   reboots.
 
-Ограничения:
+Limits:
 
-- Размер файла ограничен свободным местом LittleFS: старый список сохраняется
-  до успешного завершения, поэтому при списке ~3 МБ доступно ~4 МБ под новый.
-  Точный лимит показывается в сообщении об ошибке.
-- PSRAM: 8 байт на уникальный домен; 100 000 доменов ≈ 0.8 МБ. Списки на
-  200–500 тысяч доменов тоже помещаются (до ~7 МБ PSRAM при наличии места).
-- Форматы: plain-список, hosts, `*.domain`, базовая adblock-нотация
-  `||domain^`, комментарии. Полноценный синтаксис AdGuard (regex, исключения)
-  не поддерживается: такие строки пропускаются и учитываются в «Пропущено строк».
-- Загрузка идёт по Wi-Fi; на время записи во flash возможны короткие подтормаживания
-  отрисовки экрана, DNS-обработка при этом не останавливается.
+- File size is limited by free LittleFS space: the old list stays intact until
+  the new one finishes loading, so with a ~3 MB active list about ~4 MB remains
+  free for the replacement. The exact limit is shown in error responses.
+- PSRAM: 8 bytes per unique domain; 100,000 domains ≈ 0.8 MB. Lists with
+  200,000–500,000 domains fit as well (up to ~7 MB PSRAM if storage permits).
+- Formats: plain domain lists, hosts, `*.domain`, basic `||domain^` adblock
+  rules, and comments. Full AdGuard syntax (regex, exception rules) is not
+  supported; such lines are skipped and counted under skipped lines.
+- Uploads happen over Wi-Fi; while writing to flash, brief display stutter may
+  occur, while DNS handling continues uninterrupted.
 
 ---
 
-## Как это работает
+## How It Works
 
 ### DNS
 
 ```
-Клиент ──UDP:53──> ESP32 ──(хэш домена в PSRAM)──> 0.0.0.0
-                      │
-                      └──(нет в списке)──UDP──> 1.1.1.1:53 ──> ответ клиенту
+Client ──UDP:53──> ESP32 ──(domain hash in PSRAM)──> 0.0.0.0
+                     │
+                     └──(not blocked)──UDP──> 1.1.1.1:53 ──> reply to client
 ```
 
-- Имя из DNS-запроса приводится к нижнему регистру и проверяется по всем
-  суффиксам: `a.b.example.com` → `b.example.com` → `example.com`.
-- В PSRAM лежит отсортированный массив 64-битных хэшей; поиск — бинарный
-  (`O(log n)`), сравнение строк на каждом запросе не требуется.
-- Пересылка полностью неблокирующая: таблица «в полёте» на 16 запросов,
-  уникальные upstream ID, таймаут 1.5 с, один повтор, затем `SERVFAIL`.
+- Queried domain names are lowercased and checked across all suffixes:
+  `a.b.example.com` → `b.example.com` → `example.com`.
+- PSRAM stores a sorted array of 64-bit hashes; lookup is binary search
+  (`O(log n)`), avoiding per-query string comparisons.
+- Upstream forwarding is fully non-blocking: an in-flight table of 16 queries,
+  unique upstream IDs, 1.5 s timeout, one retry, then `SERVFAIL`.
 
-### Потоки
+### Tasks & Concurrency
 
-- **Главный цикл (Arduino, core 1)** — DNS-пакеты, опрос энкодера, обновление
-  экрана, установка нового списка после загрузки.
-- **HTTP-задача (core 0, 10 КБ стека)** — веб-интерфейс и загрузка файлов.
-  Поэтому многомегабайтная загрузка не останавливает DNS.
-- Новый список строится в HTTP-задаче (в PSRAM), затем главный цикл атомарно
-  подменяет указатель на активный набор и освобождает старый. Счётчики и
-  кольцевой буфер последних блокировок защищены спинлоком/volatile-полями.
+- **Main loop (Arduino, core 1)** — DNS packets, encoder polling, display
+  updates, and swapping in a newly loaded blocklist.
+- **HTTP task (core 0, 10 KB stack)** — web UI and file uploads, so
+  multi-megabyte uploads never stall DNS.
+- New blocklists are built inside the HTTP task (in PSRAM), then the main loop
+  atomically swaps the active pointer and frees the old set. Counters and the
+  recent-blocks ring buffer are protected by a spinlock / volatile fields.
 
-### Экран
+### Display
 
-- Каждая страница описывается набором «полей» (координаты, шрифт, цвет,
-  значение). При обновлении перерисовываются только поля, у которых изменилось
-  значение; при смене раскладки (например, появилась первая блокировка) экран
-  очищается один раз и рисуется заново. Это даёт обновление без мерцания.
-- Яркость — LEDC PWM на GPIO21, значение хранится в NVS (`adblocker/bright`).
-  Питание периферии (GPIO15, PWR_EN) — только цифровой HIGH, к LEDC не подключается.
+- Each page is defined as a set of fields (coordinates, font, color, value). On
+  refresh, only fields whose values changed are redrawn; when the layout changes
+  (e.g., first blocked query arrives), the screen clears once and redraws cleanly,
+  preventing flicker.
+- Backlight uses LEDC PWM on GPIO21, persisted in NVS (`adblocker/bright`).
+  Peripheral power (`GPIO15`, `PWR_EN`) is strict digital `HIGH` and is never
+  attached to LEDC.
 
 ---
 
-## Настройка (`include/config.h`)
+## Configuration (`include/config.h`)
 
-| Параметр | По умолчанию | Назначение |
+| Parameter | Default | Description |
 |---|---|---|
-| `WIFI_SSID`, `WIFI_PASSWORD` | `YOUR_...` | Данные Wi-Fi |
-| `USE_STATIC_IP` | `0` | `1` — использовать статический IP ниже |
-| `STATIC_IP` / `STATIC_GATEWAY` / `STATIC_SUBNET` | `192.168.1.50` / `.1` / `255.255.255.0` | Статическая сеть |
-| `UPSTREAM_DNS_IP` | `1.1.1.1` | Вышестоящий DNS |
-| `UPSTREAM_TIMEOUT_MS` / `UPSTREAM_MAX_RETRIES` | `1500` / `1` | Таймаут и повторы |
-| `BLOCKED_TTL` | `60` | TTL ответа `0.0.0.0` |
-| `BLOCKING_ENABLED_DEFAULT` | `1` | Состояние блокировки после загрузки |
-| `DISPLAY_BRIGHTNESS_DEFAULT` | `70` | Яркость по умолчанию, % |
-| `DISPLAY_BRIGHTNESS_MIN` / `STEP` | `10` / `10` | Диапазон и шаг яркости |
-| `ENCODER_LONG_PRESS_MS` | `700` | Порог длинного нажатия |
-| `ENCODER_INVERT` | `0` | `1` — инвертировать направление вращения |
-| `WEB_TASK_STACK` | `10240` | Стек HTTP-задачи |
-| `BLOCKLIST_MAX_UPLOAD_BYTES` | 6 МБ | Верхний предел загрузки |
-| `STATS_LOG_INTERVAL_MS` | `30000` | Периодическая статистика в Serial |
-| `VERBOSE_DNS_LOG` | `0` | `1` — логировать каждый DNS-запрос |
+| `WIFI_SSID`, `WIFI_PASSWORD` | `YOUR_...` | Wi-Fi credentials |
+| `USE_STATIC_IP` | `0` | `1` — use the static IP settings below |
+| `STATIC_IP` / `STATIC_GATEWAY` / `STATIC_SUBNET` | `YOUR_STATIC_IP` / `YOUR_GATEWAY_IP` / `255.255.255.0` | Static network settings |
+| `UPSTREAM_DNS_IP` | `1.1.1.1` | Upstream DNS resolver |
+| `UPSTREAM_TIMEOUT_MS` / `UPSTREAM_MAX_RETRIES` | `1500` / `1` | Upstream timeout and retries |
+| `BLOCKED_TTL` | `60` | TTL for `0.0.0.0` answers |
+| `BLOCKING_ENABLED_DEFAULT` | `1` | Initial blocking state after boot |
+| `DISPLAY_BRIGHTNESS_DEFAULT` | `70` | Default brightness (%) |
+| `DISPLAY_BRIGHTNESS_MIN` / `STEP` | `10` / `10` | Brightness minimum and step |
+| `ENCODER_LONG_PRESS_MS` | `700` | Long-press threshold |
+| `ENCODER_INVERT` | `0` | `1` — invert encoder rotation direction |
+| `WEB_TASK_STACK` | `10240` | HTTP task stack size |
+| `BLOCKLIST_MAX_UPLOAD_BYTES` | 6 MB | Maximum upload size |
+| `STATS_LOG_INTERVAL_MS` | `30000` | Periodic Serial stats interval |
+| `VERBOSE_DNS_LOG` | `0` | `1` — log every DNS query to Serial |
 
-Пины экрана/энкодера и конфигурация TFT_eSPI заданы в `platformio.ini`
-(`build_flags`) — при необходимости их можно изменить там.
-
----
-
-## Ограничения
-
-- Нет кэша DNS: каждый незаблокированный запрос идёт на upstream.
-- Нет DHCP-сервера: DNS прописывается на роутере или клиентах вручную.
-- Блокируется только запрошенное имя: CNAME-маскировка рекламы не отсекается.
-- DNS-over-TCP не проксируется.
-- Веб-интерфейс без авторизации — только для доверенной домашней сети.
-- Полный синтаксис AdGuard (регулярные выражения, allowlist-правила) не
-  поддерживается; поддерживается базовая нотация `||domain^`.
-- Если Wi-Fi переподключился со сменой IP-адреса, перезагрузите плату, чтобы
-  веб-интерфейс и DNS гарантированно поднялись на новом адресе.
-- Экран обновляется из главного цикла: полная перерисовка страницы занимает
-  несколько миллисекунд и может добавить небольшую задержку DNS-пакету
-  (не влияет на стабильность).
-- Нет OTA-обновления прошивки через веб: разделы OTA есть, но кнопка не
-  реализована; прошивка — по USB.
-- Нет таймаута гашения экрана и датчика освещённости.
-
-## Идеи развития
-
-- Кэш DNS-ответов в PSRAM (TTL-aware) для снижения нагрузки на upstream.
-- Allowlist и полноценный парсер AdGuard-правил.
-- Загрузка прошивки через веб (OTA) с экрана.
-- Отображение графика запросов на экране.
-- mDNS-имя (`dns-adblocker.local`) и AP-fallback для первичной настройки.
+Display/encoder pins and TFT_eSPI settings live in `platformio.ini`
+(`build_flags`) and can be adjusted there if needed.
 
 ---
 
-## Решение проблем
+## Limitations
 
-| Симптом | Что проверить |
+- No DNS response cache: every unblocked query goes to the upstream resolver.
+- No DHCP server: configure DNS manually on the router or client devices.
+- Blocks by queried hostname only: CNAME-cloaked ads are not detected.
+- DNS-over-TCP is not proxied.
+- Web UI has no authentication — intended for trusted home networks only.
+- Full AdGuard syntax (regular expressions, allowlist rules) is not supported;
+  basic `||domain^` rules are supported.
+- If Wi-Fi reconnects with a different IP address, reboot the board to ensure
+  the web UI and DNS bind cleanly to the new address.
+- Display updates run in the main loop: a full page redraw takes a few
+  milliseconds and may add minor jitter to a DNS packet (without affecting
+  stability).
+- No web-based OTA firmware upload yet: OTA partitions exist, but flashing is
+  over USB.
+- No screen blanking timeout or ambient light sensor.
+
+## Future Ideas
+
+- TTL-aware DNS response cache in PSRAM to reduce upstream traffic.
+- Allowlist and full AdGuard rule parser.
+- Web-based OTA firmware upload from the UI/display.
+- Live query-rate chart on the display.
+- mDNS hostname (`dns-adblocker.local`) and AP fallback for initial setup.
+
+---
+
+## Troubleshooting
+
+| Symptom | What to check |
 |---|---|
-| Экран тёмный, но прошивка работает | GPIO15 (PWR_EN) должен быть цифровым HIGH — прошивка поднимает его в начале `setup()`. Убедитесь, что это именно T-Embed CC1101: у обычного T-Embed распиновка другая. |
-| Bootloop, `StoreProhibited`, `EXCVADDR 0x10` | TFT_eSPI собрана без `USE_HSPI_PORT`: на ESP32-S3 `SPI_PORT` становится `FSPI=0`, и первая отрисовка пишет в `SPI_USER_REG` по адресу `0x10`. Флаг теперь обязателен и проверяется `static_assert`. Выполните **Clean Build → Upload** и убедитесь по Serial, что в баннере `0.2.2-stage2-cc1101`, а строка `[TFT] ... SPI_PORT=3`. |
-| В Serial пусто | USB CDC: выберите USB-порт платы, нажмите Reset после открытия монитора. |
-| `blocklist.txt not found` | После обновления разделов выполните `pio run -t uploadfs` или загрузите список через веб. |
-| Загрузка списка: «недостаточно места» | LittleFS занят старым списком; уменьшите файл или удалите раздел списка (пока только перепрошивкой FS). |
-| Загрузка обрывается на 100% | Файл больше свободного места LittleFS или превышен лимит загрузки. |
-| Блокировка не действует | DNS клиента всё ещё указывает на роутер/8.8.8.8; проверьте счётчики в вебе и `nslookup ... <IP>`. |
-| Энкодер работает «через раз» | Проверьте пины A=4/B=5 и питание периферии; при обратном направлении поставьте `ENCODER_INVERT 1`. |
-| `[DNS] Cannot bind UDP port 53` | Порт занят; перезагрузите плату. |
-| Медленно грузятся сайты | Увеличьте `UPSTREAM_TIMEOUT_MS`; счётчик `failed` в панели покажет таймауты. |
+| Screen stays dark while firmware runs | GPIO15 (`PWR_EN`) must be digital `HIGH` — enabled at the start of `setup()`. Confirm your board is T-Embed CC1101 (the standard T-Embed uses a different pinout). |
+| Bootloop, `StoreProhibited`, `EXCVADDR 0x10` | TFT_eSPI was compiled without `USE_HSPI_PORT`: on ESP32-S3 `SPI_PORT` defaults to `FSPI=0`, causing the first draw to write `SPI_USER_REG` at `0x10`. This flag is now mandatory and enforced with `static_assert`. Run **Clean Build → Upload** and verify `0.2.2-stage2-cc1101` and `[TFT] ... SPI_PORT=3` in Serial. |
+| Empty Serial output | USB CDC: select the board's USB port and press Reset after opening Serial Monitor. |
+| `blocklist.txt not found` | After partition changes, run `pio run -t uploadfs` or upload a list via the web UI. |
+| Upload fails with insufficient space | LittleFS holds the old list; use a smaller file or re-flash LittleFS (`pio run -t uploadfs`). |
+| Upload drops at 100% | File exceeds free LittleFS space or the upload size limit. |
+| Ads are not blocked | Client DNS still points to the router or `8.8.8.8`; verify counters in the web UI and test with `nslookup ... <IP>`. |
+| Encoder skips or reverses | Check pins A=4/B=5 and peripheral power; set `ENCODER_INVERT 1` if rotation is reversed. |
+| `[DNS] Cannot bind UDP port 53` | Port already in use; reboot the board. |
+| Websites load slowly | Increase `UPSTREAM_TIMEOUT_MS`; check the `failed` counter in the dashboard for timeouts. |
 
 ---
 
-## Технические детали
+## Technical Details
 
-- Карта разделов: `app0/app1` по 4.25 МБ, LittleFS 7.375 МБ, coredump 64 КБ.
-  LittleFS использует подтип `spiffs` — его находят и Arduino-ядро, и PlatformIO.
-- `ARDUINO_USB_CDC_ON_BOOT=1` — Serial Monitor по USB.
-- `board_build.arduino.memory_type = qio_opi` + `BOARD_HAS_PSRAM` — 8 МБ OPI
-  PSRAM; в `sdkconfig` выбирается `qio_opi` (OPI PSRAM).
-- TFT_eSPI сконфигурирован через `-DUSER_SETUP_LOADED` и `-DTFT_*` в
-  `platformio.ini` (аналог официального `Setup214_LilyGo_T_Embed_PN532.h` для
-  T-Embed CC1101). Панель работает через HSPI (`-DUSE_HSPI_PORT=1`), как
-  рекомендует LilyGO.
-- `USE_HSPI_PORT` критичен: без него TFT_eSPI на ESP32-S3 выбирает FSPI с
-  `SPI_PORT=0`, `REG_SPI_BASE()` даёт 0, и первый `begin_tft_write()` пишет в
-  `SPI_USER_REG` по адресу `0x10` → `StoreProhibited`/bootloop. В `display.cpp`
-  стоят `static_assert` на `SPI_PORT == 3`, корректные SPI-регистры и пины
-  CC1101, поэтому такая сборка просто не соберётся.
-- SPI-шина для дисплея поднимается явно с пинами платы
-  (`TFT_eSPI::getSPIinstance().begin(TFT_SCLK, TFT_MISO, TFT_MOSI, -1)`) до
-  `tft.init()`, а весь вывод на экран заблокирован до `display::begin()`
-  (`g_ready`), поэтому отрисовка до инициализации невозможна.
-- Платформа закреплена как `espressif32@6.13.0` (Arduino-ESP32 2.0.17);
-  при переходе на 7+/9+ проверьте сборку.
+- Partition map: `app0/app1` 4.25 MB each, LittleFS 7.375 MB, coredump 64 KB.
+  LittleFS uses subtype `spiffs`, recognized by both Arduino core and PlatformIO.
+- `ARDUINO_USB_CDC_ON_BOOT=1` — Serial Monitor over native USB.
+- `board_build.arduino.memory_type = qio_opi` + `BOARD_HAS_PSRAM` — 8 MB OPI
+  PSRAM; `sdkconfig` selects `qio_opi` (OPI PSRAM).
+- TFT_eSPI is configured via `-DUSER_SETUP_LOADED` and `-DTFT_*` in
+  `platformio.ini` (matching official `Setup214_LilyGo_T_Embed_PN532.h` for
+  T-Embed CC1101), using HSPI (`-DUSE_HSPI_PORT=1`) as recommended by LilyGO.
+- `USE_HSPI_PORT` is critical: without it, TFT_eSPI on ESP32-S3 selects FSPI
+  with `SPI_PORT=0`, `REG_SPI_BASE()` returns 0, and the first
+  `begin_tft_write()` writes to `SPI_USER_REG` at `0x10` → `StoreProhibited`
+  bootloop. `display.cpp` enforces `SPI_PORT == 3`, valid SPI registers, and
+  CC1101 pins with `static_assert`.
+- The display SPI bus is initialized explicitly with board pins
+  (`TFT_eSPI::getSPIinstance().begin(TFT_SCLK, TFT_MISO, TFT_MOSI, -1)`) before
+  `tft.init()`, and all display drawing is gated by `display::begin()`
+  (`g_ready`), preventing draws prior to initialization.
+- Platform is pinned to `espressif32@6.13.0` (Arduino-ESP32 2.0.17); re-verify
+  the build before upgrading to 7+/9+.
