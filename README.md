@@ -383,3 +383,7 @@ Display/encoder pins and TFT_eSPI settings live in `platformio.ini`
   (`g_ready`), preventing draws prior to initialization.
 - Platform is pinned to `espressif32@6.13.0` (Arduino-ESP32 2.0.17); re-verify
   the build before upgrading to 7+/9+.
+
+## License
+
+The original project code and documentation that the project copyright holder can license are available under the [MIT License](LICENSE). Third-party libraries, firmware dependencies and other separately licensed resources retain their own license terms. This license does not grant rights in third-party material.
